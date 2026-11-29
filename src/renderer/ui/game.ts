@@ -467,7 +467,7 @@ export class GameController {
     const sel = this.selected
     const card = sel ? cardAt(this.state, sel) : undefined
     const legal = card !== undefined && canPlayCard(this.state, card, i)
-    return `<div class="pile targetable ${legal ? 'legal' : ''}" data-build="${i}" style="width:${width}px;height:${width * 1.4}px">${face}</div>`
+    return `<div class="pile targetable ${legal ? 'legal' : ''}" data-build="${i}" role="button" aria-label="Building pile ${i + 1}: ${top === undefined ? 'empty' : pile.length}" style="width:${width}px;height:${width * 1.4}px">${face}</div>`
   }
 
   render(): void {
@@ -504,7 +504,7 @@ export class GameController {
     const hand = me.hand
       .map((c, i) => {
         const face = ownHand ? cardSvg(c) : cardBackSvg()
-        return `<div class="pile ${humanTurn ? 'selectable' : ''} ${sel && sel.src === 'hand' && sel.index === i ? 'sel' : ''}" data-hand="${i}" style="width:${handW}px">${face}</div>`
+        return `<div class="pile ${humanTurn ? 'selectable' : ''} ${sel && sel.src === 'hand' && sel.index === i ? 'sel' : ''}" data-hand="${i}" role="button" aria-label="Hand card ${i + 1}: ${ownHand ? cardName(c) : 'hidden'}" style="width:${handW}px">${face}</div>`
       })
       .join('')
     const selDiscard = sel && sel.src === 'hand'
@@ -512,7 +512,7 @@ export class GameController {
       .map((d, i) => {
         const isSel = sel && sel.src === 'discard' && sel.pile === i
         return this.pile(d, 120, {
-          data: `data-discard="${i}" data-peek="${cur}:${i}"`,
+          data: `data-discard="${i}" data-peek="${cur}:${i}" role="button" aria-label="Discard pile ${i + 1}: ${d.length ? cardName(d[d.length - 1] as Card) : 'empty'}"`,
           cascade: 26,
           maxShow: 6,
           extra: `targetable ${d.length && humanTurn ? 'selectable' : ''} ${selDiscard ? 'legal' : ''} ${isSel ? 'sel' : ''}`,
@@ -521,7 +521,7 @@ export class GameController {
       .join('')
     const stockSel = sel && sel.src === 'stock'
     const stockPile = this.pile(me.stock, 130, {
-      data: 'data-stock',
+      data: `data-stock role="button" aria-label="Stock pile: ${me.stock.length ? cardName(me.stock[me.stock.length - 1] as Card) : 'empty'}"`,
       extra: `${humanTurn && me.stock.length ? 'selectable' : ''} ${stockSel ? 'sel' : ''}`,
     }).replace(/<\/div><\/div>$/, `</div><span class="badge stock">${me.stock.length}</span></div>`)
     const builds = s.build.map((_, i) => this.buildPile(i)).join('')
@@ -638,3 +638,7 @@ export class GameController {
   }
 }
 
+/** Spoken name of a card, for the accessibility labels on clickable piles. */
+function cardName(c: Card): string {
+  return c === WILD ? 'Skip-Bo wild' : String(c)
+}
