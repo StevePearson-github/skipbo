@@ -1,6 +1,6 @@
 # Skip-Bo
 
-A cartoony Skip-Bo for macOS, Windows and Android (Electron + Capacitor + TypeScript). 2-6 players on one shared screen, any mix of humans and computer players (Easy / Medium / Hard). All art is SVG generated in code and all sound and music is synthesized with Web Audio.
+A cartoony Skip-Bo for macOS, Windows and Android (Electron + Capacitor + TypeScript). 2-6 players on one shared screen or online across devices, any mix of humans and computer players (Easy / Medium / Hard). All art is SVG generated in code and all sound and music is synthesized with Web Audio.
 
 ![Skip-Bo gameplay: a 3-player game with a wild card on a building pile](docs/screenshot-game.png)
 
@@ -38,7 +38,8 @@ Requires Node 22+ (developed on Node 24).
 ## Commands
 - `npm install`, then `npm run dev` to run in development
 - `npm test` unit, AI, audio and simulation tests (Vitest). `SIM_GAMES=2000 npm test` for a longer simulation
-- `npm run test:e2e` build and run the Electron end-to-end tests (Playwright)
+- `npm run test:e2e` build and run the Electron end-to-end tests (Playwright), including two app copies playing each other online
+- `npm run server` build and run the online game server
 - `npm run dist:mac` universal DMG into `dist/` (unsigned)
 - `npm run dist:win` Windows installer; build on Windows (see `.github/workflows/build.yml`)
 
@@ -47,15 +48,33 @@ The same game runs on Android (landscape, full screen) as a [Capacitor](https://
 - `npm run android:debug` builds `android/app/build/outputs/apk/debug/app-debug.apk` (install with `adb install -r`)
 - `npm run android:release` builds an unsigned release APK; sign it (or use Android Studio's *Generate Signed Bundle*) before distributing
 
+## Online play
+Choose **🌐 Play online** on the main menu. One player creates a game and gets a 4-letter code; friends enter the same server address and the code to take a seat. The host picks the number of players, fills spare seats with computer players, and starts. Each player sees only their own hand.
+
+There are two ways to host:
+- **Same Wi-Fi, nothing to set up (desktop only):** the host clicks **Host on this computer**. The app runs the game server itself and shows its local address (for example `192.168.1.20`). Friends on the same network, including Android phones, type that address as the server. Allow Skip-Bo through the firewall if your OS asks.
+- **Anywhere on the internet:** deploy the small game server once and everyone types its address (for example `skipbo-yourname.fly.dev`).
+
+If someone's connection drops, their seat is held and the app rejoins on its own. If they are gone for a minute, a computer player takes their turns until they come back. A player who chooses **Leave game** is replaced by a computer for the rest of the game.
+
+### Running the game server
+The server is one Node file with no dependencies, built from the same rules engine as the app.
+- `npm run server` builds and runs it locally on port 47123 (set `PORT` to change it). `GET /health` reports how many games are running.
+- **Docker:** `docker build -t skipbo-server . && docker run -p 8080:8080 skipbo-server`
+- **Fly.io:** install `flyctl`, then `fly launch --internal-port 8080` (accept the Dockerfile) and `fly deploy`. The server address is `<app-name>.fly.dev`.
+- **Render:** create a *Web Service* from this repo with the *Docker* runtime; the address is `<service>.onrender.com`. On the free plan the server sleeps when idle, so the first connection can take up to a minute.
+
+Addresses that are a bare IP or `localhost` connect with plain `ws://` on port 47123; other host names use secure `wss://`. To give app builds a default server address, set `VITE_SKIPBO_SERVER` when building (for example `VITE_SKIPBO_SERVER=skipbo-yourname.fly.dev npm run build`).
+
 ## Rules implemented
 Mattel rules: 162 cards (12 each of 1-12 plus 18 Skip-Bo wilds), stock of 30 (2-4 players) or 20 (5-6), hand of 5, four shared building piles (1 to 12, then removed and recycled) and four personal discard piles. First to empty their stock wins; optional match scoring (25 + 5 per card left in opponents' stocks, first to 100/250/500).
 
 House rule (Mattel is silent): if the draw pile and completed piles are both empty, discards except each pile's top card are reshuffled so games cannot deadlock. A game with no possible progress ends as a stalemate and the player with the fewest stock cards is named closest.
 
-Options: stock size (10-30), match target, pass-the-device screen between human turns, hint, undo within a turn.
+Options: stock size (10-30), match target, pass-the-device screen between human turns, hint, undo within a turn (local games only).
 
 ## Layout
-`src/shared/engine` rules, `src/shared/ai` computer players, `src/renderer` UI and audio, `src/main` Electron shell, `android/` Capacitor project, `tests/` unit, simulation and e2e tests. Research is in `reports/`.
+`src/shared/engine` rules, `src/shared/ai` computer players, `src/renderer` UI and audio, `src/main` Electron shell, `src/shared/net` online rooms and protocol, `src/server` game server, `android/` Capacitor project, `tests/` unit, simulation and e2e tests. Research is in `reports/`.
 
 ## License
 The code is released under the [MIT License](LICENSE). Third-party components keep their own licenses: Electron (MIT), GSAP (the [GSAP standard license](https://gsap.com/standard-license/)) and the Fredoka font (SIL Open Font License 1.1).

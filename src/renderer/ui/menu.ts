@@ -19,6 +19,7 @@ export class Menu {
     private readonly env: Env,
     saved: Partial<SetupOptions> & { count?: number },
     private readonly onStart: (o: SetupOptions) => void,
+    private readonly onOnline?: () => void,
   ) {
     this.opts = { ...defaultSetup(), ...saved }
     if (!Array.isArray(this.opts.seats) || this.opts.seats.length !== 6) this.opts.seats = defaultSetup().seats
@@ -71,7 +72,7 @@ export class Menu {
         <div class="row"><label>Swap view</label><input type="checkbox" id="swapopt" ${o.swapView !== false ? 'checked' : ''} style="width:30px;height:30px"> <span style="font-size:22px">Show each player's cards at the bottom on their turn <span style="opacity:.7">(off: you stay put; only with one human)</span></span></div>
         <div class="row"><label>Pass screen</label><input type="checkbox" id="passopt" ${o.passScreen ? 'checked' : ''} style="width:30px;height:30px"> <span style="font-size:22px">Hide hands between human turns</span></div>
       </div>
-      <div class="menu-buttons" style="margin-top:26px">${this.resumeFn ? '<button class="btn green" id="resume">▶ Resume game</button>' : ''}<button class="btn ${this.resumeFn ? '' : 'green'}" id="play">${this.resumeFn ? 'New game' : '▶ Play'}</button><button class="btn" id="rules">How to play</button><button class="btn" id="snd">🔊 Sound</button></div>`
+      <div class="menu-buttons" style="margin-top:26px">${this.resumeFn ? '<button class="btn green" id="resume">▶ Resume game</button>' : ''}<button class="btn ${this.resumeFn ? '' : 'green'}" id="play">${this.resumeFn ? 'New game' : '▶ Play'}</button>${this.onOnline ? '<button class="btn" id="online">🌐 Play online</button>' : ''}<button class="btn" id="rules">How to play</button><button class="btn" id="snd">🔊 Sound</button></div>`
     this.bind()
   }
 
@@ -123,6 +124,13 @@ export class Menu {
       this.env.save({ setup: { ...v, count: this.count } })
       this.onStart({ ...v, seats: v.seats.slice(0, this.count) })
     }
+    const online = this.onOnline
+    if (online)
+      q<HTMLButtonElement>('#online').onclick = () => {
+        this.env.sound.unlock()
+        this.env.sound.play('click')
+        online()
+      }
     q<HTMLButtonElement>('#rules').onclick = () => {
       this.env.sound.play('click')
       openRules(this.root)

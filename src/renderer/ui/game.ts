@@ -17,6 +17,19 @@ import {
 import { cardBackSvg, cardSvg, emptySlotSvg } from './cards'
 import { Env, SEAT_COLORS, Seat, SetupOptions, esc, sleep } from './env'
 import { openSettingsOverlay } from './menu'
+import type { MatchInfo } from '../../shared/net/protocol'
+
+/** Hooks the controller uses in an online game, where the server applies every move. */
+export interface OnlineLink {
+  /** The seat this device plays. */
+  seat(): number
+  isHost(): boolean
+  /** Short status shown after a seat's name, such as "away". */
+  note(seat: number): string
+  send(a: Action): void
+  next(): void
+  leave(): void
+}
 
 type Step = 'win' | 'turn' | 'same'
 
@@ -44,8 +57,9 @@ export class GameController {
     private readonly opts: SetupOptions,
     private readonly onExit: () => void,
     private readonly onPause: () => void = onExit,
+    private readonly net?: OnlineLink,
   ) {
-    this.humans = opts.seats.filter((s) => s.kind === 'human').length
+    this.humans = net ? 1 : opts.seats.filter((s) => s.kind === 'human').length
     this.scores = opts.seats.map(() => 0)
     this.wins = opts.seats.map(() => 0)
     this.el = document.createElement('section')
@@ -58,12 +72,73 @@ export class GameController {
 
   /** Index of the player whose board is drawn in the bottom tray. */
   private get viewer(): number {
+    if (this.net) return this.net.seat()
     if (this.opts.swapView === false && this.humans === 1) return this.seats.findIndex((x) => x.kind === 'human')
     return this.state.current
   }
 
   get seats(): Seat[] {
     return this.opts.seats
+  }
+
+  /** True if this device makes the moves for seat `i` (online: only our own seat). */
+  private isLocal(i: number): boolean {
+    return this.net ? i === this.net.seat() : this.seats[i]?.kind === 'human'
+  }
+
+  get online(): boolean {
+    return !!this.net
+  }
+
+  private moves: Promise<unknown> = Promise.resolve()
+
+  /** Online: show the table the server sent (a new round, or after rejoining). */
+  loadState(view: GameState, match: MatchInfo): void {
+    this.run++
+    this.moves = Promise.resolve()
+    this.root.querySelectorAll('#winner,.confetti,.fly').forEach((n) => n.remove())
+    const fresh = this.state === undefined || view.turnCount === 0
+    this.state = view
+    this.setMatch(match)
+    if (fresh) {
+      this.env.sound.play('shuffle')
+      for (let i = 0; i < 4; i++) setTimeout(() => this.env.sound.play('deal'), 150 + i * 90 * (this.env.speed ? 1 : 0))
+    }
+    if (view.winner !== null) {
+      this.render()
+      void this.win()
+      return
+    }
+    void this.beginTurn()
+  }
+
+  /** Online: animate one move the server applied, after any still playing. */
+  remoteMove(a: Action, card: Card | undefined, view: GameState, match: MatchInfo): void {
+    const token = this.run
+    this.moves = this.moves.then(async () => {
+      if (token !== this.run) return
+      this.setMatch(match)
+      await this.step(a, card, view)
+    })
+  }
+
+  /** Online: the server refused our move. */
+  rejected(): void {
+    this.busy = false
+    this.env.sound.play('invalid')
+    this.render()
+  }
+
+  /** Online: seats or connection status changed. */
+  refresh(seats: Seat[]): void {
+    this.opts.seats = seats
+    if (this.state) this.render()
+  }
+
+  private setMatch(m: MatchInfo): void {
+    this.round = m.round
+    this.scores = m.scores.slice()
+    this.wins = m.wins.slice()
   }
 
   destroy(): void {
@@ -97,6 +172,7 @@ export class GameController {
     this.busy = false
     const seat = this.seats[this.state.current] as Seat
     this.render()
+    if (this.net) return
     if (seat.kind === 'cpu') {
       void this.runCpu()
       return
@@ -166,18 +242,31 @@ export class GameController {
     while (this.paused) await sleep(100)
   }
 
-  /** Apply one action with animation and sound. */
+  /** Apply one action with animation and sound (online: send it to the server, which echoes it back). */
   private async perform(a: Action): Promise<Step> {
+    const before = this.state
+    const player = before.players[before.current]!
+    const card: Card | undefined =
+      a.type === 'play' ? cardAt(before, a) : a.type === 'discard' ? player.hand[a.index] : undefined
+    this.lastTap = { key: '', at: 0 }
+    if (this.net) {
+      this.busy = true
+      this.selected = null
+      this.net.send(a)
+      return 'same'
+    }
+    return this.step(a, card, null)
+  }
+
+  /** Animate an action, then show `nextState` (or, offline, the engine's result). */
+  private async step(a: Action, card: Card | undefined, nextState: GameState | null): Promise<Step> {
     const before = this.state
     const prev = before.current
     const player = before.players[prev]!
-    const card: Card | undefined =
-      a.type === 'play' ? cardAt(before, a) : a.type === 'discard' ? player.hand[a.index] : undefined
     this.busy = true
-    this.lastTap = { key: '', at: 0 }
     if (a.type !== 'endTurn' && card !== undefined) await this.fly(a, card)
-    if (a.type === 'play' && this.seats[prev]!.kind === 'human') this.history.push(before)
-    const next = applyAction(before, a)
+    if (!this.net && a.type === 'play' && this.seats[prev]!.kind === 'human') this.history.push(before)
+    const next = nextState ?? applyAction(before, a)
     this.state = next
     this.selected = null
     const snd = this.env.sound
@@ -211,10 +300,12 @@ export class GameController {
     const s = this.state
     const w = s.winner as number
     const pts = roundPoints(s)
-    this.scores[w] = (this.scores[w] ?? 0) + pts
-    this.wins[w] = (this.wins[w] ?? 0) + 1
+    if (!this.net) {
+      this.scores[w] = (this.scores[w] ?? 0) + pts
+      this.wins[w] = (this.wins[w] ?? 0) + 1
+    }
     const winner = this.seats[w] as Seat
-    const humanWon = winner.kind === 'human' || this.humans === 0
+    const humanWon = this.net ? w === this.net.seat() : winner.kind === 'human' || this.humans === 0
     this.env.sound.play(humanWon ? 'win' : 'lose')
     const target = this.opts.target
     const matchWinner = target > 0 ? this.scores.findIndex((p) => p >= target) : -1
@@ -234,16 +325,21 @@ export class GameController {
       : over && target
         ? `${esc((this.seats[best] as Seat).name)} ${verb((this.seats[best] as Seat).name)} the match!`
         : `${esc(winner.name)} ${verb(winner.name)}!`
+    const waiting = this.net && !this.net.isHost()
     o.innerHTML = `<h2>${title}</h2>
       <p class="results">${s.stalled ? 'Nobody could play any more cards.' : `+${pts} points this round`}<br>${lines.join('<br>')}</p>
       <div class="menu-buttons">
-        <button class="btn green" id="again">${over ? 'Play again' : 'Next round'}</button>
-        <button class="btn" id="tomenu">Main menu</button></div>`
+        <button class="btn green" id="again" ${waiting ? 'disabled' : ''}>${waiting ? 'Waiting for the host…' : over ? 'Play again' : 'Next round'}</button>
+        <button class="btn" id="tomenu">${this.net ? 'Leave game' : 'Main menu'}</button></div>`
     this.root.appendChild(o)
     if (!this.env.reduced && this.env.speed) this.confetti()
     ;(o.querySelector('#again') as HTMLButtonElement).onclick = () => {
-      o.remove()
       this.env.sound.play('click')
+      if (this.net) {
+        if (!waiting) this.net.next()
+        return
+      }
+      o.remove()
       if (over) {
         this.scores = this.seats.map(() => 0)
         this.wins = this.seats.map(() => 0)
@@ -254,6 +350,7 @@ export class GameController {
     }
     ;(o.querySelector('#tomenu') as HTMLButtonElement).onclick = () => {
       this.env.sound.play('click')
+      this.net?.leave()
       this.onExit()
     }
   }
@@ -261,7 +358,7 @@ export class GameController {
   // ---------- input ----------
 
   private canAct(): boolean {
-    return !this.busy && this.state.winner === null && this.seats[this.state.current]!.kind === 'human'
+    return !this.busy && this.state.winner === null && this.isLocal(this.state.current)
   }
 
   private onClick(e: MouseEvent): void {
@@ -423,6 +520,17 @@ export class GameController {
   private confirmExit(): void {
     const o = document.createElement('div')
     o.className = 'overlay'
+    if (this.net) {
+      o.innerHTML = `<h2>Leave this game?</h2><p>The computer will take over your seat for everyone else.</p><div class="menu-buttons"><button class="btn red" id="yes">Leave game</button><button class="btn green" id="no">Keep playing</button></div>`
+      this.root.appendChild(o)
+      ;(o.querySelector('#no') as HTMLButtonElement).onclick = () => o.remove()
+      ;(o.querySelector('#yes') as HTMLButtonElement).onclick = () => {
+        o.remove()
+        this.net?.leave()
+        this.onExit()
+      }
+      return
+    }
     o.innerHTML = `<h2>Game menu</h2><p>Go to the main menu to change options, then pick up right where you left off.</p><div class="menu-buttons"><button class="btn" id="pause">Options / main menu</button><button class="btn red" id="yes">Leave game</button><button class="btn green" id="no">Keep playing</button></div>`
     this.root.appendChild(o)
     ;(o.querySelector('#no') as HTMLButtonElement).onclick = () => o.remove()
@@ -476,8 +584,12 @@ export class GameController {
     const cur = this.viewer
     const me = s.players[cur]!
     const seat = this.seats[cur] as Seat
-    const humanTurn = this.seats[turn]!.kind === 'human'
-    const ownHand = seat.kind === 'human'
+    const humanTurn = this.isLocal(turn)
+    const ownHand = this.net ? true : seat.kind === 'human'
+    const note = (i: number): string => {
+      const t = this.net?.note(i)
+      return t ? ` <span class="away">(${esc(t)})</span>` : ''
+    }
     const sel = this.selected
     const n = s.players.length
     const opps = Array.from({ length: n - 1 }, (_, k) => (cur + 1 + k) % n)
@@ -496,7 +608,7 @@ export class GameController {
         const st = this.seats[pi] as Seat
         const discs = p.discards.map((d, di) => this.pile(d, 62, { cascade: 12, maxShow: 4, data: `data-peek="${pi}:${di}" data-seatdisc="${pi}:${di}"` })).join('')
         const stock = this.pile(p.stock, 62, { extra: 'stockp', data: `data-seatstock="${pi}"` }).replace('</div></div>', `</div><span class="badge stock">${p.stock.length}</span></div>`)
-        return `<div class="seat ${pi === turn ? 'turn' : ''}" data-seat="${pi}" ${fluid ? '' : `style="left:${x}px;top:${y}px"`}><div class="name"><span style="width:18px;height:18px;border-radius:50%;background:${SEAT_COLORS[pi]};border:2px solid #1c2a4a;display:inline-block"></span>${esc(st.name)}${st.kind === 'cpu' ? ' 🤖' : ''}</div><span class="meta">✋ ${p.hand.length}</span><div class="row-cards">${stock}<div style="width:6px"></div>${discs}</div></div>`
+        return `<div class="seat ${pi === turn ? 'turn' : ''}" data-seat="${pi}" ${fluid ? '' : `style="left:${x}px;top:${y}px"`}><div class="name"><span style="width:18px;height:18px;border-radius:50%;background:${SEAT_COLORS[pi]};border:2px solid #1c2a4a;display:inline-block"></span>${esc(st.name)}${st.kind === 'cpu' ? ' 🤖' : ''}${note(pi)}</div><span class="meta">✋ ${p.hand.length}</span><div class="row-cards">${stock}<div style="width:6px"></div>${discs}</div></div>`
       })
       .join('')
 
@@ -526,7 +638,8 @@ export class GameController {
     }).replace(/<\/div><\/div>$/, `</div><span class="badge stock">${me.stock.length}</span></div>`)
     const builds = s.build.map((_, i) => this.buildPile(i)).join('')
     const drawCount = s.draw.length
-    const banner = s.winner !== null ? '' : humanTurn ? (mustEndTurn(s) ? 'No cards in hand — end your turn' : sel ? 'Now pick a building pile (or a discard pile for a hand card)' : 'Pick a card to play') : `${esc((this.seats[turn] as Seat).name)} is thinking…`
+    const turnName = esc((this.seats[turn] as Seat).name)
+    const banner = s.winner !== null ? '' : humanTurn ? (mustEndTurn(s) ? 'No cards in hand — end your turn' : sel ? 'Now pick a building pile (or a discard pile for a hand card)' : 'Pick a card to play') : this.net?.note(turn) === 'away' ? `Waiting for ${turnName} to reconnect…` : `${turnName} is thinking…`
     const board = this.opts.target
       ? this.seats.map((st, i) => `${esc(st.name)}: ${this.scores[i]}`).join('<br>')
       : this.wins.some((w) => w > 0)
@@ -541,11 +654,11 @@ export class GameController {
         <div class="build-wrap">${builds}</div></div>
       <div class="banner" id="banner">${banner}</div>
       <div id="tray">
-        <div class="tray-left ${cur === turn ? 'turn' : ''}"><div class="tray-name"><span class="name"><span style="width:20px;height:20px;border-radius:50%;background:${SEAT_COLORS[cur]};border:2px solid #1c2a4a;display:inline-block;margin-right:8px;align-self:center"></span>${esc(seat.name)}${seat.kind === 'cpu' ? ' 🤖' : ''}</span></div>
+        <div class="tray-left ${cur === turn ? 'turn' : ''}"><div class="tray-name"><span class="name"><span style="width:20px;height:20px;border-radius:50%;background:${SEAT_COLORS[cur]};border:2px solid #1c2a4a;display:inline-block;margin-right:8px;align-self:center"></span>${esc(seat.name)}${seat.kind === 'cpu' ? ' 🤖' : ''}${this.net ? ' (you)' : ''}</span></div>
           <div class="row-cards">${stockPile}<div style="width:10px"></div>${discards}</div></div>
         <div class="hand tray-hand">${hand}</div>
         <div class="side-actions">
-          ${humanTurn ? `<button class="btn small" data-act="hint">💡 Hint</button><button class="btn small" data-act="undo" ${this.history.length ? '' : 'disabled'}>↩ Undo</button>` : ''}
+          ${humanTurn ? `<button class="btn small" data-act="hint">💡 Hint</button>${this.net ? '' : `<button class="btn small" data-act="undo" ${this.history.length ? '' : 'disabled'}>↩ Undo</button>`}` : ''}
           ${humanTurn && mustEndTurn(s) ? '<button class="btn small green" data-act="end">End turn</button>' : ''}
         </div>
       </div>`
