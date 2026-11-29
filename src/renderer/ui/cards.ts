@@ -46,6 +46,8 @@ let uid = 0
  * `asValue` draws a wild standing in for a number (as it appears on a building pile).
  */
 export function cardSvg(value: number, asValue?: number): string {
+  // a card this player may not see (online play): draw its back
+  if (value < 0) return cardBackSvg()
   const id = `c${uid++}`
   if (value === WILD) {
     const w = WILD_BAND

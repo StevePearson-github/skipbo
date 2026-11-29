@@ -3,15 +3,18 @@ import { SoundManager } from './audio/sound'
 import { Env, SetupOptions, defaultSetup } from './ui/env'
 import { GameController } from './ui/game'
 import { Menu } from './ui/menu'
+import { OnlineSaved, OnlineScreen } from './ui/online'
 
 interface Api {
   getSettings(): Promise<Record<string, unknown>>
   setSettings(patch: Record<string, unknown>): Promise<void>
+  /** Desktop only: run the multiplayer server in the app for players on the same network. */
+  hostGame?(): Promise<{ port: number; addresses: string[] }>
 }
 declare global {
   interface Window {
     skipboApi?: Api
-    __skipbo?: { game: () => GameController | null; startGame: (o: SetupOptions) => void }
+    __skipbo?: { game: () => GameController | null; startGame: (o: SetupOptions) => void; openOnline: () => void }
   }
 }
 
@@ -172,6 +175,29 @@ const env: Env = {
 
 let menu: Menu
 let game: GameController | null = null
+let online: OnlineScreen | null = null
+let savedOnline: OnlineSaved = {}
+
+function openOnline(): void {
+  // an online game replaces a paused local one
+  game?.destroy()
+  game = null
+  menu.setResume(null)
+  menu.hide()
+  if (online) return online.show()
+  const api = window.skipboApi
+  online = new OnlineScreen(
+    stage,
+    env,
+    savedOnline,
+    api?.hostGame ? { start: () => api.hostGame!() } : null,
+    () => {
+      online?.hide()
+      menu.show()
+    },
+    (g) => (game = g),
+  )
+}
 
 function startGame(opts: SetupOptions): void {
   menu.setResume(null)
@@ -206,10 +232,11 @@ async function boot(): Promise<void> {
   } catch {
     saved = {}
   }
+  savedOnline = (saved.online as OnlineSaved | undefined) ?? {}
   const audio = saved.audio as Partial<typeof sound.settings> | undefined
   if (audio) sound.settings = { ...sound.settings, ...audio }
-  menu = new Menu(stage, env, (saved.setup as Partial<SetupOptions> & { count?: number }) ?? defaultSetup(), startGame)
-  window.__skipbo = testMode ? { game: () => game, startGame } : undefined
+  menu = new Menu(stage, env, (saved.setup as Partial<SetupOptions> & { count?: number }) ?? defaultSetup(), startGame, openOnline)
+  window.__skipbo = testMode ? { game: () => game, startGame, openOnline } : undefined
   document.body.dataset.ready = '1'
   // browsers/Electron start audio on the first interaction
   window.addEventListener('pointerdown', () => sound.unlock(), { once: true })

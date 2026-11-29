@@ -13,6 +13,8 @@
     "test": "vitest run",
     "test:sim": "vitest run tests/sim",
     "test:e2e": "npm run build && playwright test",
+    "build:server": "vite build --config vite.server.config.ts",
+    "server": "npm run build:server && node out/server/index.js",
     "dist:mac": "npm run build && electron-builder --mac --universal --publish never",
     "dist:win": "npm run build && electron-builder --win --publish never",
     "build:web": "vite build --config vite.android.config.ts",
@@ -25,12 +27,14 @@
     "@capacitor/cli": "^8.6.0",
     "@playwright/test": "1.64",
     "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2",
     "electron": "^45.2.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^6.0.3",
     "vite": "^8.3.5",
-    "vitest": "^5.0.5"
+    "vitest": "^5.0.5",
+    "ws": "^8.18.3"
   },
   "dependencies": {
     "@capacitor/core": "^8.6.0",

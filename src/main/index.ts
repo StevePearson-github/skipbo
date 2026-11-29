@@ -1,6 +1,8 @@
 import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron'
 import { join } from 'path'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { GameServer, lanAddresses, startServer } from '../server/server'
+import { DEFAULT_PORT } from '../shared/net/protocol'
 
 const isTest = process.env.SKIPBO_TEST === '1'
 if (process.env.SKIPBO_USER_DATA) app.setPath('userData', process.env.SKIPBO_USER_DATA)
@@ -84,6 +86,18 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
     writeSettings({ ...readSettings(), ...patch })
+  })
+  // "Host on this computer": run the multiplayer server inside the app for friends on the same network
+  let server: Promise<GameServer> | null = null
+  ipcMain.handle('mp:host', async () => {
+    if (!server) {
+      const port = Number(process.env.SKIPBO_PORT) || DEFAULT_PORT
+      // fall back to any free port if the usual one is taken (e.g. a second copy of the app)
+      server = startServer({ port }).catch(() => startServer({ port: 0 }))
+      server.catch(() => (server = null))
+    }
+    const s = await server
+    return { port: s.port, addresses: lanAddresses() }
   })
   createWindow()
   app.on('activate', () => {
