@@ -61,7 +61,7 @@ There are two ways to host:
   - Under WSL 2, joining a game works as normal. Hosting from WSL needs Windows to forward port 47123 into WSL (or WSL's mirrored networking mode), so it's simpler to host from another machine.
 - **Anywhere on the internet:** deploy the small game server once and everyone types its address (for example `skipbo-yourname.fly.dev`).
 
-If someone's connection drops, their seat is held and the app rejoins on its own. If they are gone for a minute, a computer player takes their turns until they come back. A player who chooses **Leave game** is replaced by a computer for the rest of the game.
+When a game ends, the host can play again with the same table or choose **Back to lobby** to change the number of players, seats and options; everyone stays in the room with the same code. If someone's connection drops, their seat is held and the app rejoins on its own. If they are gone for a minute, a computer player takes their turns until they come back. A player who chooses **Leave game** is replaced by a computer for the rest of the game.
 
 ### Running the game server
 The server is one Node file with no dependencies, built from the same rules engine as the app.

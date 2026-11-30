@@ -284,6 +284,12 @@ export class Room {
         this.apply(m.action, err)
         return
       }
+      case 'lobby': {
+        if (!isHost) return err('Only the host can go back to the lobby')
+        if (this.phase !== 'roundOver') return err('Finish the game first')
+        this.toLobby()
+        return
+      }
       case 'leave':
         return this.leave(conn)
       default:
@@ -308,6 +314,23 @@ export class Room {
     this.broadcastRoom()
     this.seats.forEach((s, i) => s.conn?.send({ t: 'state', view: viewFor(this.state as GameState, i), match: this.match() }))
     this.schedule()
+  }
+
+  /** Back to the lobby with the same code and the same people, ready for a new game. */
+  private toLobby(): void {
+    this.stopTimer()
+    this.phase = 'lobby'
+    this.state = null
+    this.cpuPlan = []
+    this.matchOver = false
+    this.round = 0
+    this.first = undefined
+    // nobody can clear a seat held for someone who has gone, so open it for a new player
+    this.seats.forEach((s, i) => {
+      if (s.kind === 'human' && !s.connected) this.seats[i] = this.openSeat()
+    })
+    this.passHost()
+    this.broadcastRoom()
   }
 
   /** Apply a move and tell everyone. Returns false if the engine rejected it. */

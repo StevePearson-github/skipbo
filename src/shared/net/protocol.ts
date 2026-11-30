@@ -50,6 +50,8 @@ export type ClientMsg =
   /** Have the computer play your own seat (`on`), at `level`, or take it back. */
   | { t: 'auto'; on: boolean; level?: Difficulty }
   | { t: 'next' }
+  /** Host: after a round, take everyone back to the lobby to change seats and options. */
+  | { t: 'lobby' }
   | { t: 'leave' }
 
 /** Messages the server sends to a client. */
