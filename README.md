@@ -55,6 +55,9 @@ Choose **🌐 Play online** on the main menu. One player creates a game and gets
 
 There are two ways to host:
 - **Same Wi-Fi, nothing to set up (desktop only):** the host clicks **Host on this computer**. The app runs the game server itself and shows its local address (for example `192.168.1.20`). Friends on the same network, including Android phones, type that address as the server. Allow Skip-Bo through the firewall if your OS asks.
+  - The game uses **TCP port 47123**. If a firewall asks or blocks friends, allow incoming connections on that port. If 47123 is already in use (for example by a second copy of the app), the host picks a free port and shows the address with it, such as `192.168.1.20:52814`; friends type it exactly as shown. To choose the port yourself, start the app with `SKIPBO_PORT=<port>`.
+  - Friends join with **Play online**: the host's address as the server, the 4-letter code, then **Join game**.
+  - Under WSL 2, joining a game works as normal. Hosting from WSL needs Windows to forward port 47123 into WSL (or WSL's mirrored networking mode), so it's simpler to host from another machine.
 - **Anywhere on the internet:** deploy the small game server once and everyone types its address (for example `skipbo-yourname.fly.dev`).
 
 If someone's connection drops, their seat is held and the app rejoins on its own. If they are gone for a minute, a computer player takes their turns until they come back. A player who chooses **Leave game** is replaced by a computer for the rest of the game.
