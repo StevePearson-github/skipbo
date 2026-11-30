@@ -101,3 +101,52 @@ test('a friend lets the computer play their seat, watches, then takes it back', 
   expect(host.errors).toEqual([])
   expect(guest.errors).toEqual([])
 })
+
+test('after a game the host takes everyone back to the lobby, changes the table, and starts again', async () => {
+  host = await launch({ SKIPBO_QUERY: 'fast=1', SKIPBO_PORT: PORT, SKIPBO_CPU_MS: '5' })
+  guest = await launch({ SKIPBO_QUERY: 'fast=1' })
+  const a = host.page
+  const b = guest.page
+  await a.click('#online')
+  await a.fill('#oname', 'Ann')
+  await a.click('#hostlocal')
+  const code = (await a.locator('#roomcode').textContent())!.trim()
+  await b.click('#online')
+  await b.fill('#oname', 'Bob')
+  await b.fill('#oserver', `localhost:${PORT}`)
+  await b.fill('#ocode', code)
+  await b.click('#join')
+  await expect(a.locator('#lobby')).toContainText('Bob')
+  // a short game the computers play for both people
+  await a.selectOption('#lstock', '5')
+  await a.selectOption('#autome', 'hard')
+  await b.selectOption('#autome', 'hard')
+  await a.click('#start')
+  await a.waitForSelector('#winner', { timeout: 60000 })
+  await b.waitForSelector('#winner', { timeout: 60000 })
+  await expect(b.locator('#tolobby')).toHaveCount(0)
+  await expect(b.locator('#winner #again')).toBeDisabled()
+
+  await a.click('#tolobby')
+  for (const p of [a, b]) {
+    await expect(p.locator('#lobby')).toBeVisible()
+    await expect(p.locator('#roomcode')).toHaveText(code)
+    await expect(p.locator('#game')).toHaveCount(0)
+    await expect(p.locator('#winner')).toHaveCount(0)
+  }
+  await expect(b.locator('#lobby')).toContainText('Ann')
+  await expect(a.locator('#lobby')).toContainText('Bob')
+
+  // new table: three players with a computer, then play again with the same people
+  await a.click('#lobby [data-count="3"]')
+  await a.click('#fillcpu')
+  await a.selectOption('#autome', 'me')
+  await b.selectOption('#autome', 'me')
+  await a.click('#start')
+  await b.waitForSelector('#game .tray-hand', { state: 'attached' })
+  await expect(b.locator('.tray-name')).toContainText('Bob (you)')
+  await expect(b.locator('.seat[data-seat="2"] .name')).toContainText('🤖')
+  expect(await b.evaluate(() => window.__skipbo!.game()!.state.players.length)).toBe(3)
+  expect(host.errors).toEqual([])
+  expect(guest.errors).toEqual([])
+})

@@ -159,7 +159,13 @@ export class OnlineScreen {
     switch (m.t) {
       case 'room':
         holdSeat({ server: this.address, code: m.room.code, token: m.token })
-        if (this.game) this.game.refresh(this.seatsOf(m.room))
+        if (this.game && m.room.phase === 'lobby') {
+          // the host took everyone back to the lobby: same code, same people
+          this.endGame()
+          this.error = ''
+          this.el.classList.remove('hidden')
+          this.render()
+        } else if (this.game) this.game.refresh(this.seatsOf(m.room))
         else this.render()
         return
       case 'error':
@@ -213,6 +219,7 @@ export class OnlineScreen {
           auto: () => !!net.room?.seats[net.you]?.auto,
           setAuto: (on) => net.send({ t: 'auto', on }),
           next: () => net.send({ t: 'next' }),
+          lobby: () => net.send({ t: 'lobby' }),
           leave: () => {
             holdSeat(null)
             net.leave()

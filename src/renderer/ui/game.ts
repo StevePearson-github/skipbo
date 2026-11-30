@@ -31,6 +31,8 @@ export interface OnlineLink {
   auto(): boolean
   setAuto(on: boolean): void
   next(): void
+  /** Host: take everyone back to the lobby to change seats and options. */
+  lobby(): void
   leave(): void
 }
 
@@ -337,6 +339,7 @@ export class GameController {
       <p class="results">${s.stalled ? 'Nobody could play any more cards.' : `+${pts} points this round`}<br>${lines.join('<br>')}</p>
       <div class="menu-buttons">
         <button class="btn green" id="again" ${waiting ? 'disabled' : ''}>${waiting ? 'Waiting for the host…' : over ? 'Play again' : 'Next round'}</button>
+        ${this.net && !waiting ? '<button class="btn" id="tolobby">Back to lobby</button>' : ''}
         <button class="btn" id="tomenu">${this.net ? 'Leave game' : 'Main menu'}</button></div>`
     this.root.appendChild(o)
     if (!this.env.reduced && this.env.speed) this.confetti()
@@ -355,6 +358,12 @@ export class GameController {
       this.clearConfetti()
       this.startRound()
     }
+    const toLobby = o.querySelector<HTMLButtonElement>('#tolobby')
+    if (toLobby)
+      toLobby.onclick = () => {
+        this.env.sound.play('click')
+        this.net?.lobby()
+      }
     ;(o.querySelector('#tomenu') as HTMLButtonElement).onclick = () => {
       this.env.sound.play('click')
       this.net?.leave()

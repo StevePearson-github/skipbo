@@ -310,4 +310,42 @@ describe('online game', () => {
     expect(a.view!.winner).not.toBeNull()
     expect(clock.pending).toBe(0)
   })
+  it('lets the host take everyone back to the lobby after a game, keeping the code and the people', () => {
+    const { lobby, clock, a, b, code } = setup()
+    lobby.handle(a, { t: 'options', count: 3, stockSize: 3 })
+    lobby.handle(a, { t: 'seat', index: 2, kind: 'cpu', level: 'hard' })
+    lobby.handle(a, { t: 'start' })
+    lobby.handle(a, { t: 'lobby' })
+    expect(a.last('error')!.msg).toMatch(/Finish the game/)
+    playOut(lobby, clock, [a, b])
+    lobby.handle(b, { t: 'lobby' })
+    expect(b.last('error')!.msg).toMatch(/Only the host/)
+    lobby.handle(a, { t: 'lobby' })
+    for (const c of [a, b]) {
+      const r = c.last('room')!.room
+      expect(r.phase).toBe('lobby')
+      expect(r.code).toBe(code)
+      expect(r.seats.map((s) => [s.kind, s.name])).toEqual([['human', 'Ann'], ['human', 'Bob'], ['cpu', 'Nova']])
+    }
+    expect(clock.pending).toBe(0)
+    // change the table and play again; a new friend can join the same code too
+    lobby.handle(a, { t: 'options', count: 4 })
+    const c = new Client()
+    lobby.handle(c, { t: 'join', code, name: 'Cy' })
+    expect(c.last('room')!.you).toBe(3)
+    lobby.handle(a, { t: 'start' })
+    expect(a.last('room')!.room.phase).toBe('playing')
+    expect(c.view!.players).toHaveLength(4)
+    expect(c.view!.turnCount).toBe(0)
+  })
+
+  it('opens the seats of players who dropped out when going back to the lobby', () => {
+    const { lobby, clock, a, b } = setup()
+    lobby.handle(a, { t: 'options', stockSize: 3 })
+    lobby.handle(a, { t: 'start' })
+    lobby.drop(b)
+    playOut(lobby, clock, [a])
+    lobby.handle(a, { t: 'lobby' })
+    expect(a.last('room')!.room.seats[1]!.kind).toBe('open')
+  })
 })

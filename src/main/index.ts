@@ -138,7 +138,10 @@ app.whenReady().then(() => {
     if (!server) {
       const port = Number(process.env.SKIPBO_PORT) || DEFAULT_PORT
       // fall back to any free port if the usual one is taken (e.g. a second copy of the app)
-      server = startServer({ port }).catch(() => startServer({ port: 0 }))
+      // tests can speed up the computer players
+      const cpuMs = isTest ? Number(process.env.SKIPBO_CPU_MS) : NaN
+      const timing = cpuMs >= 0 ? { cpuFirst: cpuMs, cpuStep: cpuMs, awayMs: 60_000 } : undefined
+      server = startServer({ port, timing }).catch(() => startServer({ port: 0, timing }))
       server.catch(() => (server = null))
     }
     const s = await server
