@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron'
 import { join } from 'path'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { appendFileSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { GameServer, lanAddresses, startServer } from '../server/server'
 import { DEFAULT_PORT } from '../shared/net/protocol'
 
@@ -10,7 +10,36 @@ if (process.env.SKIPBO_USER_DATA) app.setPath('userData', process.env.SKIPBO_USE
 // Audio must be allowed to start without a user gesture inside the window.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 
+/** Linux running under Windows (WSL/WSLg). */
+function isWsl(): boolean {
+  if (process.platform !== 'linux') return false
+  if (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP) return true
+  try {
+    return /microsoft/i.test(readFileSync('/proc/version', 'utf8'))
+  } catch {
+    return false
+  }
+}
+
+// WSLg's GPU path crashes Chromium's GPU process after a while: the cards go blank until the next
+// redraw, then the whole window turns black. Draw in software there. SKIPBO_GPU=0/1 overrides.
+const gpuEnv = process.env.SKIPBO_GPU
+const noGpu = gpuEnv === '0' || (gpuEnv !== '1' && isWsl())
+if (noGpu) app.disableHardwareAcceleration()
+
 const settingsFile = () => join(app.getPath('userData'), 'settings.json')
+
+/** Append a line to crash.log in the settings folder, so problems on a friend's machine can be diagnosed. */
+function logCrash(msg: string): void {
+  const line = `${new Date().toISOString()} ${msg}`
+  console.error(line)
+  try {
+    mkdirSync(app.getPath('userData'), { recursive: true })
+    appendFileSync(join(app.getPath('userData'), 'crash.log'), line + '\n')
+  } catch {
+    // nothing more we can do
+  }
+}
 
 function readSettings(): Record<string, unknown> {
   try {
@@ -61,6 +90,12 @@ function createWindow(): void {
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e) => e.preventDefault())
+  // if the page itself dies, bring it back rather than leaving a black window
+  win.webContents.on('render-process-gone', (_e, d) => {
+    logCrash(`renderer gone: ${d.reason} (exit ${d.exitCode})`)
+    if (d.reason !== 'clean-exit' && !win.isDestroyed()) win.webContents.reload()
+  })
+  win.webContents.on('unresponsive', () => logCrash('renderer unresponsive'))
   const devUrl = process.env['ELECTRON_RENDERER_URL']
   const extra = Object.fromEntries(new URLSearchParams(process.env.SKIPBO_QUERY ?? ''))
   const query = isTest ? { query: { test: '1', ...extra } } : {}
@@ -70,6 +105,16 @@ function createWindow(): void {
 
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+  if (noGpu) console.info(`hardware acceleration off (${gpuEnv === '0' ? 'SKIPBO_GPU=0' : 'WSL'})`)
+  // Chromium restarts a crashed GPU process, but what was on screen is lost until the next redraw:
+  // force one so the table comes back straight away
+  app.on('child-process-gone', (_e, d) => {
+    if (d.type !== 'GPU') return
+    logCrash(`GPU process gone: ${d.reason} (exit ${d.exitCode})`)
+    setTimeout(() => {
+      for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.invalidate()
+    }, 500)
+  })
   Menu.setApplicationMenu(
     process.platform === 'darwin'
       ? Menu.buildFromTemplate([

@@ -15,6 +15,32 @@ export interface LocalHost {
   start(): Promise<{ port: number; addresses: string[] }>
 }
 
+/** A seat to go back to if the page reloads mid-game (kept for this window only). */
+export interface HeldSeat {
+  server: string
+  code: string
+  token: string
+}
+const SEAT_KEY = 'skipbo-online-seat'
+
+export function heldSeat(): HeldSeat | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(SEAT_KEY) ?? 'null') as HeldSeat | null
+    return v && typeof v.server === 'string' && typeof v.code === 'string' && typeof v.token === 'string' ? v : null
+  } catch {
+    return null
+  }
+}
+
+function holdSeat(seat: HeldSeat | null): void {
+  try {
+    if (seat) sessionStorage.setItem(SEAT_KEY, JSON.stringify(seat))
+    else sessionStorage.removeItem(SEAT_KEY)
+  } catch {
+    // storage unavailable: no rejoin after a reload
+  }
+}
+
 /** Server address used when the player has not typed one (set at build time with VITE_SKIPBO_SERVER). */
 const BUILT_IN_SERVER: string = (import.meta.env?.VITE_SKIPBO_SERVER as string | undefined) ?? ''
 
@@ -37,6 +63,8 @@ export class OnlineScreen {
   private name: string
   private server: string
   private code = ''
+  /** Address of the current connection, for rejoining after a reload. */
+  private address = ''
 
   constructor(
     private readonly root: HTMLElement,
@@ -70,6 +98,7 @@ export class OnlineScreen {
   }
 
   destroy(): void {
+    holdSeat(null)
     this.net?.leave()
     this.net = null
     this.endGame()
@@ -83,8 +112,16 @@ export class OnlineScreen {
     this.env.save({ online: { name: this.name, server: this.server } })
   }
 
+  /** Take back a seat held from before the page reloaded. */
+  rejoin(seat: HeldSeat): void {
+    this.code = seat.code
+    this.open(seat.server, { t: 'join', code: seat.code, name: '', token: seat.token })
+  }
+
   private open(address: string, first: Parameters<NetClient['connect']>[0]): void {
     this.net?.leave()
+    holdSeat(null)
+    this.address = address
     this.error = ''
     const net = new NetClient(address, {
       onMessage: (m) => this.onMessage(net, m),
@@ -108,6 +145,7 @@ export class OnlineScreen {
     }
     if (s === 'closed') {
       this.net = null
+      holdSeat(null)
       this.error = detail ?? 'Disconnected'
       if (this.game) this.connectionLost()
       else this.render()
@@ -120,6 +158,7 @@ export class OnlineScreen {
     if (net !== this.net) return
     switch (m.t) {
       case 'room':
+        holdSeat({ server: this.address, code: m.room.code, token: m.token })
         if (this.game) this.game.refresh(this.seatsOf(m.room))
         else this.render()
         return
@@ -129,6 +168,7 @@ export class OnlineScreen {
           this.error = m.msg
           // a failed create/join leaves no room to sit in
           if (!net.room) {
+            holdSeat(null)
             net.leave()
             this.net = null
           }
@@ -172,6 +212,7 @@ export class OnlineScreen {
           send: (action) => net.send({ t: 'act', action }),
           next: () => net.send({ t: 'next' }),
           leave: () => {
+            holdSeat(null)
             net.leave()
             if (this.net === net) this.net = null
           },
@@ -190,6 +231,7 @@ export class OnlineScreen {
   }
 
   private leaveGame(): void {
+    holdSeat(null)
     this.endGame()
     this.net?.leave()
     this.net = null
@@ -328,6 +370,7 @@ export class OnlineScreen {
     const q = <T extends HTMLElement>(s: string): T => this.el.querySelector(s) as T
     q<HTMLButtonElement>('#lleave').onclick = () => {
       this.env.sound.play('click')
+      holdSeat(null)
       this.net?.leave()
       this.net = null
       this.error = ''

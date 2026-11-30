@@ -96,7 +96,8 @@ export class GameController {
   loadState(view: GameState, match: MatchInfo): void {
     this.run++
     this.moves = Promise.resolve()
-    this.root.querySelectorAll('#winner,.confetti,.fly').forEach((n) => n.remove())
+    this.root.querySelectorAll('#winner,.fly').forEach((n) => n.remove())
+    this.clearConfetti()
     const fresh = this.state === undefined || view.turnCount === 0
     this.state = view
     this.setMatch(match)
@@ -147,7 +148,8 @@ export class GameController {
     this.paused = false
     this.root.classList.remove('game-paused')
     this.el.remove()
-    this.root.querySelectorAll('.overlay,.fly,.confetti').forEach((n) => n.remove())
+    this.root.querySelectorAll('.overlay,.fly').forEach((n) => n.remove())
+    this.clearConfetti()
   }
 
   // ---------- flow ----------
@@ -345,7 +347,7 @@ export class GameController {
         this.wins = this.seats.map(() => 0)
         this.round = 0
       } else this.round++
-      this.root.querySelectorAll('.confetti').forEach((n) => n.remove())
+      this.clearConfetti()
       this.startRound()
     }
     ;(o.querySelector('#tomenu') as HTMLButtonElement).onclick = () => {
@@ -737,6 +739,13 @@ export class GameController {
       const dist = 90 + Math.random() * 190
       gsap.to(p, { x: Math.cos(ang) * dist, y: Math.sin(ang) * dist + 70, rotation: Math.random() * 720, opacity: 0, duration: 0.9 + Math.random() * 0.5, ease: 'power2.out', onComplete: () => p.remove() })
     }
+  }
+
+  /** Remove the falling confetti and stop its tweens, which repeat forever. */
+  private clearConfetti(): void {
+    const bits = Array.from(this.root.querySelectorAll('.confetti'))
+    gsap.killTweensOf(bits)
+    bits.forEach((n) => n.remove())
   }
 
   private confetti(): void {

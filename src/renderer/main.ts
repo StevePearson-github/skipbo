@@ -3,7 +3,7 @@ import { SoundManager } from './audio/sound'
 import { Env, SetupOptions, defaultSetup } from './ui/env'
 import { GameController } from './ui/game'
 import { Menu } from './ui/menu'
-import { OnlineSaved, OnlineScreen } from './ui/online'
+import { OnlineSaved, OnlineScreen, heldSeat } from './ui/online'
 
 interface Api {
   getSettings(): Promise<Record<string, unknown>>
@@ -238,6 +238,12 @@ async function boot(): Promise<void> {
   menu = new Menu(stage, env, (saved.setup as Partial<SetupOptions> & { count?: number }) ?? defaultSetup(), startGame, openOnline)
   window.__skipbo = testMode ? { game: () => game, startGame, openOnline } : undefined
   document.body.dataset.ready = '1'
+  // the page reloaded during an online game (for example after a crash): take the seat back
+  const seat = heldSeat()
+  if (seat) {
+    openOnline()
+    online?.rejoin(seat)
+  }
   // browsers/Electron start audio on the first interaction
   window.addEventListener('pointerdown', () => sound.unlock(), { once: true })
   // silence the music when the app is backgrounded (Android home/app switcher)
