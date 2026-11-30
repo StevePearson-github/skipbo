@@ -9,7 +9,7 @@ test.afterEach(async () => {
   await Promise.all([host?.app.close(), guest?.app.close()])
 })
 
-test('a friend joins, the host fills the remaining seat with a computer, and the computer plays', async () => {
+test('a friend joins, the host adds a seat and fills the remaining seat with a computer, and the computer plays', async () => {
   host = await launch({ SKIPBO_QUERY: 'fast=1', SKIPBO_PORT: PORT })
   guest = await launch({ SKIPBO_QUERY: 'fast=1' })
   const a = host.page
@@ -17,8 +17,7 @@ test('a friend joins, the host fills the remaining seat with a computer, and the
   await a.click('#online')
   await a.fill('#oname', 'Ann')
   await a.click('#hostlocal')
-  await a.click('#lobby [data-count="3"]')
-  await expect(a.locator('#seathelp')).toContainText('2 seats are open')
+  await expect(a.locator('#seathelp')).toContainText('One seat is open')
   await expect(a.locator('#start')).toBeDisabled()
   const code = (await a.locator('#roomcode').textContent())!.trim()
   await b.click('#online')
@@ -26,10 +25,14 @@ test('a friend joins, the host fills the remaining seat with a computer, and the
   await b.fill('#oserver', `localhost:${PORT}`)
   await b.fill('#ocode', code)
   await b.click('#join')
+  // two players and both seated: the host is told how to add a computer, then adds a seat for one
+  await expect(a.locator('#seathelp')).toContainText('Every seat is taken')
+  await a.click('#lobby [data-count="3"]')
   await expect(a.locator('#seathelp')).toContainText('One seat is open')
+  await expect(a.locator('select[data-seat="2"]')).toBeVisible()
   await a.click('#fillcpu')
   await expect(a.locator('#start')).toBeEnabled()
-  await expect(a.locator('#seathelp')).toHaveCount(0)
+  await expect(a.locator('#seathelp')).toContainText('Every seat is taken')
   await expect(b.locator('#lobby')).toContainText('🤖')
   await a.click('#start')
   await b.waitForSelector('#game .tray-hand', { state: 'attached' })

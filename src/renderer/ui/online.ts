@@ -356,9 +356,13 @@ export class OnlineScreen {
     const dis = host ? '' : 'disabled'
     const openCount = room.seats.filter((s) => s.kind === 'open').length
     const open = openCount > 0
-    const seatHelp = host && open
-      ? `<p class="help" id="seathelp">${openCount === 1 ? 'One seat is' : `${openCount} seats are`} open. Friends who join with the code take open seats. Let them join first, then press <b>Fill with computers</b> (or choose <b>Computer</b> in a seat's menu) for the rest.</p>`
-      : ''
+    const seatHelp = !host
+      ? ''
+      : open
+        ? `<p class="help" id="seathelp">${openCount === 1 ? 'One seat is' : `${openCount} seats are`} open. Friends who join with the code take open seats. Let them join first, then press <b>Fill with computers</b> (or choose <b>Computer</b> in a seat's menu) for the rest.</p>`
+        : n < 6
+          ? `<p class="help" id="seathelp">Every seat is taken. To add a computer player, choose a bigger number of <b>Players</b> above, then set the new seat to <b>Computer</b>.</p>`
+          : ''
     this.el.innerHTML = `<h1 class="logo" style="font-size:90px">Game code: <span id="roomcode">${esc(room.code)}</span></h1>
       <p class="tagline">${this.joinHint || 'Waiting for players'}</p>
       <div class="panel" id="lobby">
