@@ -101,7 +101,7 @@ export class Room {
     return {
       code: this.code,
       host: this.host,
-      seats: this.seats.map((s) => ({ kind: s.kind, name: s.name, level: s.level, connected: s.connected })),
+      seats: this.seats.map((s) => ({ kind: s.kind, name: s.name, level: s.level, connected: s.connected, ...(s.auto ? { auto: true } : {}) })),
       stockSize: this.stockSize,
       target: this.target,
       phase: this.phase,
@@ -265,9 +265,21 @@ export class Room {
         this.startRound()
         return
       }
+      case 'auto': {
+        const s = this.seats[me] as Seat
+        if (s.kind !== 'human') return
+        s.auto = m.on === true
+        if (LEVELS.includes(m.level as Difficulty)) s.level = m.level as Difficulty
+        // a plan made for the computer is not the player's once they take the seat back
+        if (!s.auto && this.state?.current === me) this.cpuPlan = []
+        this.broadcastRoom()
+        this.schedule()
+        return
+      }
       case 'act': {
         if (this.phase !== 'playing' || !this.state) return err('The game is not running')
         if (this.state.current !== me) return err("It isn't your turn")
+        if ((this.seats[me] as Seat).auto) return err('The computer is playing your seat')
         if (!isAction(m.action)) return err('Bad move')
         this.apply(m.action, err)
         return
@@ -335,7 +347,7 @@ export class Room {
   /** Whether the computer plays this seat's turn now, and if not, how long until it will. */
   private autoplayIn(i: number): number | null {
     const s = this.seats[i] as Seat
-    if (s.kind === 'cpu') return 0
+    if (s.kind === 'cpu' || (s.kind === 'human' && s.auto)) return 0
     if (s.kind === 'human' && !s.connected && s.goneSince !== undefined)
       return Math.max(0, s.goneSince + this.timing.awayMs - this.clock.now())
     return null
@@ -364,7 +376,7 @@ export class Room {
     const s = this.state
     if (!s || this.phase !== 'playing' || s.winner !== null) return
     const seat = this.seats[s.current] as Seat
-    if (!this.cpuPlan.length) this.cpuPlan = planTurn(s, seat.kind === 'cpu' ? seat.level : 'medium')
+    if (!this.cpuPlan.length) this.cpuPlan = planTurn(s, seat.kind === 'cpu' || seat.auto ? seat.level : 'medium')
     const a = this.cpuPlan.shift()
     // the planner always ends a turn; fall back to a safe move if it ever does not
     const fallback: Action = mustEndTurn(s) ? { type: 'endTurn' } : { type: 'discard', index: 0, pile: 0 }

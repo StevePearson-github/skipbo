@@ -138,6 +138,7 @@ body.fluid .side-actions { position: static; flex: none; }
 #online .panel { display: grid; gap: 18px; min-width: 1100px; }
 #online input[type=text] { user-select: text; -webkit-user-select: text; }
 #online .help { font-size: 20px; opacity: .75; }
+#seathelp { margin: 14px 0 0; line-height: 1.35; }
 #online .seat-name { font-size: 26px; font-weight: 700; }
 #online .seat-row { min-height: 48px; }
 #online .tagline b { color: var(--gold); }

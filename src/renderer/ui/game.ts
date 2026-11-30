@@ -27,6 +27,9 @@ export interface OnlineLink {
   /** Short status shown after a seat's name, such as "away". */
   note(seat: number): string
   send(a: Action): void
+  /** True while the computer plays this device's seat. */
+  auto(): boolean
+  setAuto(on: boolean): void
   next(): void
   leave(): void
 }
@@ -83,7 +86,7 @@ export class GameController {
 
   /** True if this device makes the moves for seat `i` (online: only our own seat). */
   private isLocal(i: number): boolean {
-    return this.net ? i === this.net.seat() : this.seats[i]?.kind === 'human'
+    return this.net ? i === this.net.seat() && !this.net.auto() : this.seats[i]?.kind === 'human'
   }
 
   get online(): boolean {
@@ -133,6 +136,8 @@ export class GameController {
   /** Online: seats or connection status changed. */
   refresh(seats: Seat[]): void {
     this.opts.seats = seats
+    // the computer took over this seat: drop any half-made move
+    if (this.net?.auto()) this.selected = null
     if (this.state) this.render()
   }
 
@@ -491,6 +496,11 @@ export class GameController {
   private onButton(act: string): void {
     this.env.sound.play('click')
     if (act === 'menu') return void this.confirmExit()
+    if (act === 'auto' && this.net) {
+      this.env.sound.play('click')
+      this.selected = null
+      return void this.net.setAuto(!this.net.auto())
+    }
     if (act === 'settings') return this.openSettings()
     if (!this.canAct()) return
     if (act === 'undo') {
@@ -641,7 +651,7 @@ export class GameController {
     const builds = s.build.map((_, i) => this.buildPile(i)).join('')
     const drawCount = s.draw.length
     const turnName = esc((this.seats[turn] as Seat).name)
-    const banner = s.winner !== null ? '' : humanTurn ? (mustEndTurn(s) ? 'No cards in hand — end your turn' : sel ? 'Now pick a building pile (or a discard pile for a hand card)' : 'Pick a card to play') : this.net?.note(turn) === 'away' ? `Waiting for ${turnName} to reconnect…` : `${turnName} is thinking…`
+    const banner = s.winner !== null ? '' : humanTurn ? (mustEndTurn(s) ? 'No cards in hand — end your turn' : sel ? 'Now pick a building pile (or a discard pile for a hand card)' : 'Pick a card to play') : this.net?.note(turn) === 'away' ? `Waiting for ${turnName} to reconnect…` : this.net && turn === this.net.seat() ? 'The computer is playing for you…' : `${turnName} is thinking…`
     const board = this.opts.target
       ? this.seats.map((st, i) => `${esc(st.name)}: ${this.scores[i]}`).join('<br>')
       : this.wins.some((w) => w > 0)
@@ -649,7 +659,7 @@ export class GameController {
         : ''
     this.el.innerHTML = `<div class="felt-rim"></div>
       ${board ? `<div class="scoreboard">${this.opts.target ? `First to ${this.opts.target}<br>` : ''}${board}</div>` : ''}
-      <div class="hud"><button class="btn small" data-act="settings" aria-label="Sound settings">🔊 Sound</button><button class="btn small red" data-act="menu">Menu</button></div>
+      <div class="hud">${this.net ? `<button class="btn small ${this.net.auto() ? 'green' : ''}" data-act="auto" aria-pressed="${this.net.auto()}">${this.net.auto() ? '✋ I’ll play' : '🤖 Computer plays for me'}</button>` : ''}<button class="btn small" data-act="settings" aria-label="Sound settings">🔊 Sound</button><button class="btn small red" data-act="menu">Menu</button></div>
       <div id="opps">${seatsHtml}</div>
       <div id="center"><div class="center-label">BUILD 1 → 12</div>
         <div class="pile" style="width:130px;height:182px;position:relative">${cardBackSvg()}<span class="badge">${drawCount}</span></div>

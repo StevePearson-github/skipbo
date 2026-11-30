@@ -207,9 +207,11 @@ export class OnlineScreen {
           isHost: () => net.isHost,
           note: (i) => {
             const s = net.room?.seats[i]
-            return s && s.kind === 'human' && !s.connected ? 'away' : ''
+            return s && s.kind === 'human' ? (!s.connected ? 'away' : s.auto ? 'computer playing' : '') : ''
           },
           send: (action) => net.send({ t: 'act', action }),
+          auto: () => !!net.room?.seats[net.you]?.auto,
+          setAuto: (on) => net.send({ t: 'auto', on }),
           next: () => net.send({ t: 'next' }),
           leave: () => {
             holdSeat(null)
@@ -341,8 +343,15 @@ export class OnlineScreen {
       .map((s, i) => {
         let what: string
         if (s.kind === 'human') {
-          const tags = [i === room.host ? 'host' : '', i === net.you ? 'you' : '', s.connected ? '' : 'away'].filter(Boolean)
-          what = `<span class="seat-name">${esc(s.name)}</span>${tags.length ? ` <span class="help">(${tags.join(', ')})</span>` : ''}`
+          const tags = [i === room.host ? 'host' : '', i === net.you ? 'you' : '', s.connected ? '' : 'away', s.auto && i !== net.you ? `computer plays, ${s.level}` : ''].filter(Boolean)
+          // your own seat: play it yourself, or let the computer play it while you watch
+          const mine =
+            i === net.you
+              ? ` <select id="autome" aria-label="Who plays your seat"><option value="me" ${s.auto ? '' : 'selected'}>I play</option>${(['easy', 'medium', 'hard'] as const)
+                  .map((l) => `<option value="${l}" ${s.auto && s.level === l ? 'selected' : ''}>Computer plays for me (${l})</option>`)
+                  .join('')}</select>`
+              : ''
+          what = `<span class="seat-name">${esc(s.name)}</span>${tags.length ? ` <span class="help">(${tags.join(', ')})</span>` : ''}${mine}`
         } else if (host) {
           const cur = s.kind === 'open' ? 'open' : `cpu:${s.level}`
           what = `<select data-seat="${i}" aria-label="Seat ${i + 1}">${SEAT_CHOICES.map((c) => `<option value="${c.v}" ${c.v === cur ? 'selected' : ''}>${c.label}</option>`).join('')}</select>`
@@ -354,20 +363,35 @@ export class OnlineScreen {
     const sizes: number[] = []
     for (let k = 5; k <= maxStock; k += 5) sizes.push(k)
     const dis = host ? '' : 'disabled'
-    const open = room.seats.some((s) => s.kind === 'open')
+    const openCount = room.seats.filter((s) => s.kind === 'open').length
+    const open = openCount > 0
+    const seatHelp = !host
+      ? ''
+      : open
+        ? `<p class="help" id="seathelp">${openCount === 1 ? 'One seat is' : `${openCount} seats are`} open. Friends who join with the code take open seats. Let them join first, then press <b>Fill with computers</b> (or choose <b>Computer</b> in a seat's menu) for the rest.</p>`
+        : n < 6
+          ? `<p class="help" id="seathelp">Every seat is taken. To add a computer player, choose a bigger number of <b>Players</b> above, then set the new seat to <b>Computer</b>.</p>`
+          : ''
     this.el.innerHTML = `<h1 class="logo" style="font-size:90px">Game code: <span id="roomcode">${esc(room.code)}</span></h1>
       <p class="tagline">${this.joinHint || 'Waiting for players'}</p>
       <div class="panel" id="lobby">
         <div class="row"><label>Players</label>${[2, 3, 4, 5, 6].map((k) => `<button class="chip ${k === n ? 'on' : ''}" data-count="${k}" ${dis} aria-label="${k} players">${k}</button>`).join('')}</div>
         <div class="seats">${seats}</div>
+        ${seatHelp}
         <div class="row"><label>Stock pile</label><select id="lstock" ${dis}><option value="0" ${room.stockSize === 0 ? 'selected' : ''}>Standard (${defaultStockSize(n)} cards)</option>${sizes.map((k) => `<option value="${k}" ${room.stockSize === k ? 'selected' : ''}>${k} cards</option>`).join('')}</select>
           <label style="width:auto;margin-left:30px">Game</label><select id="ltarget" ${dis}><option value="0" ${room.target === 0 ? 'selected' : ''}>Single game</option>${[100, 250, 500].map((k) => `<option value="${k}" ${room.target === k ? 'selected' : ''}>First to ${k} pts</option>`).join('')}</select></div>
         <p class="neterr" role="alert">${esc(this.error)}</p>
       </div>
       <div class="menu-buttons" style="margin-top:26px">${
-        host ? `<button class="btn green" id="start" ${open ? 'disabled' : ''}>${open ? 'Waiting for players…' : '▶ Start game'}</button>` : '<button class="btn green" disabled>Waiting for the host to start…</button>'
+        host
+          ? `${open ? '<button class="btn" id="fillcpu">🤖 Fill with computers</button>' : ''}<button class="btn green" id="start" ${open ? 'disabled' : ''}>${open ? 'Waiting for players…' : '▶ Start game'}</button>`
+          : '<button class="btn green" disabled>Waiting for the host to start…</button>'
       }<button class="btn red" id="lleave">Leave</button></div>`
     const q = <T extends HTMLElement>(s: string): T => this.el.querySelector(s) as T
+    q<HTMLSelectElement>('#autome').onchange = (e) => {
+      const v = (e.target as HTMLSelectElement).value
+      net.send(v === 'me' ? { t: 'auto', on: false } : { t: 'auto', on: true, level: v as Difficulty })
+    }
     q<HTMLButtonElement>('#lleave').onclick = () => {
       this.env.sound.play('click')
       holdSeat(null)
@@ -392,6 +416,15 @@ export class OnlineScreen {
     })
     q<HTMLSelectElement>('#lstock').onchange = (e) => net.send({ t: 'options', stockSize: Number((e.target as HTMLSelectElement).value) })
     q<HTMLSelectElement>('#ltarget').onchange = (e) => net.send({ t: 'options', target: Number((e.target as HTMLSelectElement).value) })
+    const fill = this.el.querySelector<HTMLButtonElement>('#fillcpu')
+    if (fill)
+      fill.onclick = () => {
+        this.env.sound.play('click')
+        this.error = ''
+        room.seats.forEach((s, i) => {
+          if (s.kind === 'open') net.send({ t: 'seat', index: i, kind: 'cpu', level: 'medium' })
+        })
+      }
     q<HTMLButtonElement>('#start').onclick = () => {
       this.env.sound.unlock()
       this.env.sound.play('click')
