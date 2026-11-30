@@ -28,7 +28,7 @@ The builds are not code-signed, so your OS will warn you the first time:
 - **macOS:** right-click the app and choose **Open**, then confirm. If it is still blocked, run `xattr -dr com.apple.quarantine /Applications/Skip-Bo.app` in Terminal.
 
 **Android**
-- Download `Skip-Bo-<version>-android.apk` from the Releases page and open it on your device (allow installs from unknown sources when prompted; the APK is signed with a debug key, not a Play Store key). To build it yourself, see [Android](#android) below.
+- Download `Skip-Bo-<version>-android.apk` from the Releases page and open it on your device (allow installs from unknown sources when prompted). New versions install over old ones. Coming from 1.2.0 or earlier, uninstall Skip-Bo once first, because those APKs were signed with a throwaway debug key. To build it yourself, see [Android](#android) below.
 
 Settings (names, options, volume) are saved per user: `%APPDATA%\Skip-Bo` on Windows, `~/Library/Application Support/Skip-Bo` on macOS.
 
@@ -48,7 +48,8 @@ Requires Node 22+ (developed on Node 24).
 ## Android
 The same game runs on Android (landscape, full screen) as a [Capacitor](https://capacitorjs.com) wrapper around the web renderer. Tap to select and play; long-press a discard pile to see every card in it. Needs JDK 21 and the Android SDK (`ANDROID_HOME`).
 - `npm run android:debug` builds `android/app/build/outputs/apk/debug/app-debug.apk` (install with `adb install -r`)
-- `npm run android:release` builds an unsigned release APK; sign it (or use Android Studio's *Generate Signed Bundle*) before distributing
+- `npm run android:release` builds a release APK. It is signed when `SKIPBO_KEYSTORE` (path to a keystore), `SKIPBO_KEYSTORE_PASSWORD`, `SKIPBO_KEY_ALIAS` and optionally `SKIPBO_KEY_PASSWORD` are set, and unsigned otherwise
+- CI signs release APKs with the same key every time, from the repository secrets `ANDROID_KEYSTORE_BASE64` (the keystore file, base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and optionally `ANDROID_KEY_PASSWORD`. Keep a backup of the keystore: a lost key means every player has to uninstall before the next update
 
 ## Online play
 Choose **🌐 Play online** on the main menu. One player creates a game and gets a 4-letter code; friends enter the same server address and the code to take a seat. The host picks the number of players, fills spare seats with computer players, and starts. Each player sees only their own hand. Any player can also choose **Computer plays for me** (in the lobby next to their name, or the 🤖 button in the game) to have the computer play their seat while they watch, and take it back at any time; if everyone does, the computers play the whole game.

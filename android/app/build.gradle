@@ -21,8 +21,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Sign releases with one long-lived key so each new APK installs over the last one.
+    // CI supplies the keystore from repository secrets; without it the release APK is left unsigned.
+    def keystore = System.getenv('SKIPBO_KEYSTORE')
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('SKIPBO_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('SKIPBO_KEY_ALIAS')
+                keyPassword System.getenv('SKIPBO_KEY_PASSWORD') ?: System.getenv('SKIPBO_KEYSTORE_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (keystore) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
