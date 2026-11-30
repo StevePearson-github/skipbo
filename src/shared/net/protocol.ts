@@ -17,6 +17,8 @@ export interface SeatInfo {
   level: Difficulty
   /** False while a human seat's player is disconnected (their seat is held for them). */
   connected: boolean
+  /** A human seat whose player asked the computer to play for them (they still watch). */
+  auto?: boolean
 }
 
 export interface RoomInfo {
@@ -45,6 +47,8 @@ export type ClientMsg =
   | { t: 'options'; count?: number; stockSize?: number; target?: number }
   | { t: 'start' }
   | { t: 'act'; action: Action }
+  /** Have the computer play your own seat (`on`), at `level`, or take it back. */
+  | { t: 'auto'; on: boolean; level?: Difficulty }
   | { t: 'next' }
   | { t: 'leave' }
 

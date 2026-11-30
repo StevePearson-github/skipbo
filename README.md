@@ -51,7 +51,7 @@ The same game runs on Android (landscape, full screen) as a [Capacitor](https://
 - `npm run android:release` builds an unsigned release APK; sign it (or use Android Studio's *Generate Signed Bundle*) before distributing
 
 ## Online play
-Choose **🌐 Play online** on the main menu. One player creates a game and gets a 4-letter code; friends enter the same server address and the code to take a seat. The host picks the number of players, fills spare seats with computer players, and starts. Each player sees only their own hand.
+Choose **🌐 Play online** on the main menu. One player creates a game and gets a 4-letter code; friends enter the same server address and the code to take a seat. The host picks the number of players, fills spare seats with computer players, and starts. Each player sees only their own hand. Any player can also choose **Computer plays for me** (in the lobby next to their name, or the 🤖 button in the game) to have the computer play their seat while they watch, and take it back at any time; if everyone does, the computers play the whole game.
 
 There are two ways to host:
 - **Same Wi-Fi, nothing to set up (desktop only):** the host clicks **Host on this computer**. The app runs the game server itself and shows its local address (for example `192.168.1.20`). Friends on the same network, including Android phones, type that address as the server. Allow Skip-Bo through the firewall if your OS asks.

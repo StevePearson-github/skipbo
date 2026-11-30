@@ -207,9 +207,11 @@ export class OnlineScreen {
           isHost: () => net.isHost,
           note: (i) => {
             const s = net.room?.seats[i]
-            return s && s.kind === 'human' && !s.connected ? 'away' : ''
+            return s && s.kind === 'human' ? (!s.connected ? 'away' : s.auto ? 'computer playing' : '') : ''
           },
           send: (action) => net.send({ t: 'act', action }),
+          auto: () => !!net.room?.seats[net.you]?.auto,
+          setAuto: (on) => net.send({ t: 'auto', on }),
           next: () => net.send({ t: 'next' }),
           leave: () => {
             holdSeat(null)
@@ -341,8 +343,15 @@ export class OnlineScreen {
       .map((s, i) => {
         let what: string
         if (s.kind === 'human') {
-          const tags = [i === room.host ? 'host' : '', i === net.you ? 'you' : '', s.connected ? '' : 'away'].filter(Boolean)
-          what = `<span class="seat-name">${esc(s.name)}</span>${tags.length ? ` <span class="help">(${tags.join(', ')})</span>` : ''}`
+          const tags = [i === room.host ? 'host' : '', i === net.you ? 'you' : '', s.connected ? '' : 'away', s.auto && i !== net.you ? `computer plays, ${s.level}` : ''].filter(Boolean)
+          // your own seat: play it yourself, or let the computer play it while you watch
+          const mine =
+            i === net.you
+              ? ` <select id="autome" aria-label="Who plays your seat"><option value="me" ${s.auto ? '' : 'selected'}>I play</option>${(['easy', 'medium', 'hard'] as const)
+                  .map((l) => `<option value="${l}" ${s.auto && s.level === l ? 'selected' : ''}>Computer plays for me (${l})</option>`)
+                  .join('')}</select>`
+              : ''
+          what = `<span class="seat-name">${esc(s.name)}</span>${tags.length ? ` <span class="help">(${tags.join(', ')})</span>` : ''}${mine}`
         } else if (host) {
           const cur = s.kind === 'open' ? 'open' : `cpu:${s.level}`
           what = `<select data-seat="${i}" aria-label="Seat ${i + 1}">${SEAT_CHOICES.map((c) => `<option value="${c.v}" ${c.v === cur ? 'selected' : ''}>${c.label}</option>`).join('')}</select>`
@@ -379,6 +388,10 @@ export class OnlineScreen {
           : '<button class="btn green" disabled>Waiting for the host to start…</button>'
       }<button class="btn red" id="lleave">Leave</button></div>`
     const q = <T extends HTMLElement>(s: string): T => this.el.querySelector(s) as T
+    q<HTMLSelectElement>('#autome').onchange = (e) => {
+      const v = (e.target as HTMLSelectElement).value
+      net.send(v === 'me' ? { t: 'auto', on: false } : { t: 'auto', on: true, level: v as Difficulty })
+    }
     q<HTMLButtonElement>('#lleave').onclick = () => {
       this.env.sound.play('click')
       holdSeat(null)

@@ -278,4 +278,36 @@ describe('online game', () => {
     lobby.sweep(60_000)
     expect(lobby.rooms.size).toBe(0)
   })
+  it('plays a connected player\'s seat for them when they ask, and gives it back', () => {
+    const { lobby, clock, a, b } = setup()
+    lobby.handle(a, { t: 'options', stockSize: 3 })
+    lobby.handle(b, { t: 'auto', on: true, level: 'hard' })
+    const seat = a.last('room')!.room.seats[1]!
+    expect(seat).toMatchObject({ kind: 'human', auto: true, level: 'hard', connected: true })
+    lobby.handle(a, { t: 'start' })
+    // Bob still sees his own hand while the computer plays it
+    expect(b.view!.players[1]!.hand.every((c) => c !== HIDDEN)).toBe(true)
+    // Bob can't move while the computer has his seat
+    if (b.view!.current === 1) {
+      lobby.handle(b, { t: 'act', action: { type: 'endTurn' } })
+      expect(b.last('error')!.msg).toMatch(/computer is playing/)
+    }
+    // the computer plays every one of Bob's turns; Ann plays hers
+    playOut(lobby, clock, [a])
+    expect(a.view!.winner).not.toBeNull()
+    expect(b.view!.winner).toBe(a.view!.winner)
+    lobby.handle(b, { t: 'auto', on: false })
+    expect(a.last('room')!.room.seats[1]!.auto).toBeUndefined()
+  })
+
+  it('runs a game where every seat is played by the computer while the people watch', () => {
+    const { lobby, clock, a, b } = setup()
+    lobby.handle(a, { t: 'options', stockSize: 3 })
+    lobby.handle(a, { t: 'auto', on: true })
+    lobby.handle(b, { t: 'auto', on: true })
+    lobby.handle(a, { t: 'start' })
+    clock.advance(10 * 60_000)
+    expect(a.view!.winner).not.toBeNull()
+    expect(clock.pending).toBe(0)
+  })
 })
