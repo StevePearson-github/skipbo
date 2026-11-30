@@ -32,6 +32,8 @@ The builds are not code-signed, so your OS will warn you the first time:
 
 Settings (names, options, volume) are saved per user: `%APPDATA%\Skip-Bo` on Windows, `~/Library/Application Support/Skip-Bo` on macOS.
 
+**Linux under WSL:** the app draws in software there, because WSLg's GPU path crashes Chromium after a while (blank cards, then a black window). Set `SKIPBO_GPU=1` to try the GPU anyway, or `SKIPBO_GPU=0` to turn it off on any system. If the window's page or GPU process crashes, the app redraws or reloads on its own (rejoining an online game) and notes it in `crash.log` in the settings folder.
+
 ## Build from source
 Requires Node 22+ (developed on Node 24).
 
