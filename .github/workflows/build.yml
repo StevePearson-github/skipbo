@@ -64,13 +64,33 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
-      # builds the web renderer, syncs it into the Capacitor project and runs Gradle assembleDebug
-      # (the debug APK is signed with Android's debug key, so it installs without a release keystore)
-      - run: npm run android:debug
-      - name: Name the APK
+      # Builds the web renderer, syncs it into the Capacitor project and runs Gradle.
+      # With the signing secrets set, the APK is a release build signed with the same key every time,
+      # so new versions install over old ones. Without them it falls back to a debug build, whose key
+      # changes on every CI machine (it installs, but only after uninstalling the previous version).
+      - name: Build the APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SKIPBO_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SKIPBO_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SKIPBO_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/Skip-Bo-$(node -p "require('./package.json').version")-android.apk"
+          out="dist/Skip-Bo-$(node -p "require('./package.json').version")-android.apk"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/skipbo-release.jks"
+            export SKIPBO_KEYSTORE="$RUNNER_TEMP/skipbo-release.jks"
+            npm run android:release
+            cp android/app/build/outputs/apk/release/app-release.apk "$out"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set: building a debug APK, which will not install over a previous version"
+            npm run android:debug
+            cp android/app/build/outputs/apk/debug/app-debug.apk "$out"
+          fi
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs "$out" | grep -i 'certificate SHA-256'
+          # online play needs network access; fail the build if the permission ever goes missing again
+          "$tools/aapt" dump permissions "$out" | tee /dev/stderr | grep -q 'android.permission.INTERNET'
       - uses: actions/upload-artifact@v4
         with:
           name: skipbo-android-apk
@@ -106,6 +126,6 @@ jobs:
           These builds are not code-signed.
           - **Windows:** if SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**.
           - **macOS:** right-click the app and choose **Open** the first time.
-          - **Android:** the APK is signed with a debug key, not a Play Store key, so Android asks you to allow installs from unknown sources.
+          - **Android:** the APK comes from outside the Play Store, so Android asks you to allow installs from unknown sources. If an update says the app can't be installed, uninstall the old Skip-Bo once and install again (needed once when moving from 1.2.0 or earlier).
           NOTES
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --title "Skip-Bo $GITHUB_REF_NAME" --notes-file notes.md
